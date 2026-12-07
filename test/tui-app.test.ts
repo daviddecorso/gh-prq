@@ -37,6 +37,7 @@ function setup(
   autoRefreshSeconds = 0,
   savedSnoozes: Snoozes = {},
   initialShowSnoozed = false,
+  onSwap?: () => void,
 ) {
   const snoozeStore = { load: vi.fn(() => savedSnoozes), save: vi.fn() };
   const actions: Actions = {
@@ -82,6 +83,7 @@ function setup(
       onHandoff,
       onFix,
       onSteward,
+      onSwap,
     }),
   );
   return { ...app, actions, reviewer, snoozeStore, onCheckout, onHandoff, onFix, onSteward };
@@ -100,6 +102,23 @@ let cleanup: (() => void) | undefined;
 afterEach(() => cleanup?.());
 
 describe("App", () => {
+  test("shift-tab calls onSwap when set and folds like tab otherwise", async () => {
+    const onSwap = vi.fn();
+    const swapping = setup(async () => queue, {}, null, {}, 2, [AGENTS.claude], false, 0, {}, false, onSwap);
+    cleanup = swapping.unmount;
+    await tick();
+    await press(swapping, "\u001B[Z");
+    expect(onSwap).toHaveBeenCalledTimes(1);
+    expect(swapping.lastFrame()).toContain("▾ NEEDS RE-REVIEW (1)");
+    swapping.unmount();
+
+    const plain = setup(async () => queue);
+    cleanup = plain.unmount;
+    await tick();
+    await press(plain, "\u001B[Z");
+    expect(plain.lastFrame()).toContain("▸ NEEDS RE-REVIEW (1)");
+  });
+
   test("renders buckets with waiting collapsed", async () => {
     const app = setup(async () => queue);
     cleanup = app.unmount;
@@ -1044,12 +1063,12 @@ describe("agent reviews", () => {
     let frame = app.lastFrame()!;
     expect(frame).toContain("move (or scroll in details)");
     expect(frame).toContain("half page / full page");
-    expect(frame).toContain("↓ 8 more · j/k scroll · any other key to close");
+    expect(frame).toContain("↓ 9 more · j/k scroll · any other key to close");
     expect(frame.split("\n").length).toBeLessThanOrEqual(24);
-    await press(app, ..."jjjjjjjj");
+    await press(app, ..."jjjjjjjjj");
     frame = app.lastFrame()!;
     expect(frame).toContain("show or hide snoozed PRs");
-    expect(frame).toContain("↑ 8 · j/k scroll · any other key to close");
+    expect(frame).toContain("↑ 9 · j/k scroll · any other key to close");
     await press(app, "q");
     expect(app.lastFrame()).toContain("▾ NEEDS RE-REVIEW (1)");
   });

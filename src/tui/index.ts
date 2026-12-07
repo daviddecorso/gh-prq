@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { render } from "ink";
 import React from "react";
 import type { FilterFlags } from "../cli/filter.ts";
@@ -106,6 +106,8 @@ export async function runTui({ config, scope, flags }: RunTuiOptions): Promise<n
     | null;
 
   const agents = availableAgents(config.agent.default);
+  /** Set by hq, whose `hq swap` brings hq's float back over this one. */
+  const swapCommand = process.env.PRQ_SWAP_CMD;
 
   await runInAltScreen(() =>
     render(
@@ -139,6 +141,7 @@ export async function runTui({ config, scope, flags }: RunTuiOptions): Promise<n
                 after = { kind: "steward", pr };
               }
             : undefined,
+        onSwap: swapCommand ? () => spawn(swapCommand, { shell: true, stdio: "ignore", detached: true }).unref() : undefined,
       }),
     ),
   );

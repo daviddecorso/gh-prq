@@ -49,6 +49,7 @@ const NAV_HELP_LINES: [string, string][] = [
   ["g / G", "top / bottom"],
   ["] / [", "next / previous bucket"],
   ["space / tab", "fold or unfold the bucket"],
+  ["shift-tab", "run $PRQ_SWAP_CMD (hq sets it to swap back)"],
   ["enter / o", "open in browser (enter folds bucket)"],
   ["/", "filter (@who, ci:, is:draft|new|snoozed)"],
   ["i", "toggle the info pane"],
@@ -100,6 +101,8 @@ export interface AppProps {
   onFix: (pr: ClassifiedPR, agent: Agent, feedback: Feedback) => void;
   /** Unset when Claude's built-in commands are turned off. */
   onSteward?: (pr: ClassifiedPR) => void;
+  /** Shift+Tab; unset when PRQ_SWAP_CMD isn't. */
+  onSwap?: () => void;
 }
 
 interface Confirm {
@@ -190,6 +193,7 @@ export function App({
   onHandoff,
   onFix,
   onSteward,
+  onSwap,
 }: AppProps) {
   const { exit } = useApp();
   const { columns, rows: termRows } = useTerminalSize();
@@ -597,6 +601,7 @@ export function App({
       else info("Cancelled");
       return;
     }
+    if (key.tab && key.shift && onSwap) return onSwap();
     if (filterEditing) {
       if (key.escape) {
         setFilter("");

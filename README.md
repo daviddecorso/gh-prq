@@ -40,6 +40,8 @@ node src/cli/index.ts --plain
 
 The queue includes open PRs you've only commented on, not just ones you reviewed or were asked to review. A `●` marks PRs that became actionable since the last load (including since your last session), and the header counts them; the mark clears once the cursor moves off the row. When a background refresh turns up new ones, the terminal bell rings.
 
+If `PRQ_SWAP_CMD` is set, `Shift+Tab` in the TUI runs it detached. hq sets it to `hq swap` so the key flips between hq's float and gh-prq's.
+
 On your own PRs, `M` merges a ready PR (pick squash, merge or rebase; branch protection and required checks still apply), `D` marks a draft ready for review, and `R` re-requests review from everyone who reviewed it before (excluding active approvers and anyone currently requested). Each asks first.
 
 `z` snoozes the selected PR until something changes: its bucket, its latest activity, or its head commit. Snoozed PRs are hidden from the TUI, `--plain`, `--json` and `--count`. `Z` toggles them dimmed in the TUI, and `--all` includes them everywhere (including starting the TUI with snoozed PRs shown). Snoozes live in `~/.cache/gh-prq/snoozed.json` and expire after 30 days.
