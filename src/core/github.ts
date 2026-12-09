@@ -274,7 +274,12 @@ const DETAILS_BATCH_SIZE = 10;
 const MAX_PARALLEL_REQUESTS = 8;
 const MAX_SEARCH_PAGES = 3;
 
-async function graphql<T>(query: string, variables: object, token: string): Promise<{ data: T; warnings: string[] }> {
+export async function graphql<T>(
+  query: string,
+  variables: object,
+  token: string,
+  signal?: AbortSignal,
+): Promise<{ data: T; warnings: string[] }> {
   const res = await fetch(GRAPHQL_URL, {
     method: "POST",
     headers: {
@@ -283,7 +288,7 @@ async function graphql<T>(query: string, variables: object, token: string): Prom
       "User-Agent": "gh-prq",
     },
     body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (res.status === 401) {
     throw new GhAuthError("GitHub rejected the CLI's token. Run `gh auth login` and try again.");

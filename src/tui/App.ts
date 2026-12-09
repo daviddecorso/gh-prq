@@ -7,7 +7,7 @@ import { type Feedback, feedbackCount } from "../core/review/feedback.ts";
 import { EVENT_FOR_VERDICT, type ReviewEvent } from "../core/review/post.ts";
 import { isSnoozed, pruneSnoozes, type SnoozeStore, type Snoozes, snoozeEntry } from "../core/snooze.ts";
 import { ACTIONABLE_BUCKETS, type BucketId, type ClassifiedPR, type QueueResult, WAITING_BUCKETS } from "../core/types.ts";
-import type { Actions } from "./actions.ts";
+import { type Actions, RESOLVED_TOGGLE_KEY } from "./actions.ts";
 import { buildDetailLines, DetailPane, maxDetailScroll } from "./DetailPane.ts";
 import { buildDetailsViewLines, type DetailsBody, DetailsView } from "./DetailsView.ts";
 import { adjacentHeader, bucketOfRow, buildRows, clampCursor, keyHints, restoreCursor, rowKey, scrollWindow } from "./model.ts";
@@ -68,6 +68,7 @@ const ACTION_HELP_LINES: [string, string][] = [
   ["A", "interactive agent session (exits)"],
   ["m", "switch the active agent"],
   ["p", "post draft (works in details too)"],
+  ["r (details)", "show or hide resolved threads"],
   ["v", "approve"],
   ["x", "cancel review or discard draft"],
   ["M", "merge your ready PR"],
@@ -221,6 +222,7 @@ export function App({
   const busyRef = React.useRef(new Map<string, string>());
   const [busy, setBusy] = React.useState<ReadonlyMap<string, string>>(() => new Map());
   const [details, setDetails] = React.useState<DetailsState | null>(null);
+  const [showResolved, setShowResolved] = React.useState(false);
   const detailsAbort = React.useRef<AbortController | null>(null);
   const fixingRef = React.useRef<{ prRef: string; controller: AbortController } | null>(null);
   const [fixing, setFixing] = React.useState<string | null>(null);
@@ -333,8 +335,8 @@ export function App({
   const detailsBody = details?.body;
   // biome-ignore lint/correctness/useExhaustiveDependencies: detailsDraft is a fresh object each render; its fields are the real inputs.
   const detailsStaticLines = React.useMemo(
-    () => (detailsBody ? buildDetailsViewLines(detailsDraft, detailsBody, detailsContentWidth) : NO_LINES),
-    [detailsDraft?.draft, detailsDraft?.agent, detailsBody, detailsContentWidth],
+    () => (detailsBody ? buildDetailsViewLines(detailsDraft, detailsBody, detailsContentWidth, showResolved) : NO_LINES),
+    [detailsDraft?.draft, detailsDraft?.agent, detailsBody, detailsContentWidth, showResolved],
   );
   const detailsLines = detailsBody?.loading
     ? [...detailsStaticLines, ...(detailsStaticLines.length ? [""] : []), `\x1b[33m${spinner} Loading PR details…\x1b[0m`]
@@ -395,19 +397,19 @@ export function App({
     detailsAbort.current?.abort();
     const controller = new AbortController();
     detailsAbort.current = controller;
-    setDetails({ prId: pr.id, pr, body: { loading: true, text: null, error: null }, scroll: 0 });
+    setDetails({ prId: pr.id, pr, body: { loading: true, render: null, error: null }, scroll: 0 });
     actions
       .loadDetails(pr, { width: Math.max(20, columns - 2), signal: controller.signal })
-      .then((text) => {
+      .then((render) => {
         if (controller.signal.aborted) return;
-        setDetails((prev) => (prev?.prId === pr.id ? { ...prev, body: { loading: false, text, error: null } } : prev));
+        setDetails((prev) => (prev?.prId === pr.id ? { ...prev, body: { loading: false, render, error: null } } : prev));
       })
       .catch((err: Error) => {
         if (controller.signal.aborted) return;
         const msg = firstLine(err.message);
         const status = jobsRef.current.get(pr.id)?.status;
         if (status === "ready" || status === "posting") {
-          setDetails((prev) => (prev?.prId === pr.id ? { ...prev, body: { loading: false, text: null, error: msg } } : prev));
+          setDetails((prev) => (prev?.prId === pr.id ? { ...prev, body: { loading: false, render: null, error: msg } } : prev));
         } else {
           setDetails((prev) => (prev?.prId === pr.id ? null : prev));
           error(msg);
@@ -625,7 +627,9 @@ export function App({
     }
     if (details && detailsPR) {
       const scrollBy = (delta: number) =>
-        setDetails((prev) => (prev ? { ...prev, scroll: Math.max(0, Math.min(detailsMaxScroll, prev.scroll + delta)) } : prev));
+        setDetails((prev) =>
+          prev ? { ...prev, scroll: Math.max(0, Math.min(detailsMaxScroll, Math.min(prev.scroll, detailsMaxScroll) + delta)) } : prev,
+        );
       const page = Math.max(1, listHeight - 2);
       if (key.escape || input === "q" || (input === "d" && !key.ctrl)) return closeDetails();
       if (input === "?") {
@@ -644,6 +648,10 @@ export function App({
       }
       if (input === "g") return setDetails((prev) => (prev ? { ...prev, scroll: 0 } : prev));
       if (input === "G") return setDetails((prev) => (prev ? { ...prev, scroll: detailsMaxScroll } : prev));
+      if (input === RESOLVED_TOGGLE_KEY) {
+        setShowResolved((v) => !v);
+        return info(showResolved ? "Hiding resolved threads" : "Showing resolved threads");
+      }
       if (input === "o") return info(actions.open(detailsPR));
       if (input === "y") return info(actions.copy(detailsPR));
       if (input === "p") return postReview(detailsPR);
@@ -910,7 +918,7 @@ export function App({
     footer = h(
       Text,
       { dimColor: true, wrap: "truncate-end" },
-      keyHints(hintRow, hintJob, filterActive, { showDetail, detailsOpen, viewer: result?.viewer }),
+      keyHints(hintRow, hintJob, filterActive, { showDetail, detailsOpen, showResolved, viewer: result?.viewer }),
     );
   }
 

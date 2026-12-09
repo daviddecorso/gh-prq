@@ -82,6 +82,7 @@ export function scrollWindow(cursor: number, rowCount: number, height: number, p
 export interface KeyHintOptions {
   showDetail?: boolean;
   detailsOpen?: boolean;
+  showResolved?: boolean;
   viewer?: string;
 }
 
@@ -98,7 +99,7 @@ export function keyHints(
   row: Row | undefined,
   job: ReviewJob | undefined,
   filterActive: boolean,
-  { showDetail = false, detailsOpen = false, viewer }: KeyHintOptions = {},
+  { showDetail = false, detailsOpen = false, showResolved = false, viewer }: KeyHintOptions = {},
 ): string {
   if (detailsOpen) {
     const own = row?.kind === "pr" && isOwnPR(row.pr, viewer);
@@ -110,7 +111,8 @@ export function keyHints(
           : own
             ? [...ownPRHints(row.pr), "f fix comments"]
             : ["a review", "v approve"];
-    return ["esc back", "j/k scroll", ...actions, "o open", "y copy"].join("  ");
+    const resolved = `r ${showResolved ? "hide" : "show"} resolved`;
+    return ["esc back", "j/k scroll", ...actions, resolved, "o open", "y copy"].join("  ");
   }
 
   const tail = filterActive ? ["/ filter", "esc clear", "q quit"] : ["/ filter", "q quit"];

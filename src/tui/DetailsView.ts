@@ -2,13 +2,13 @@ import { Box, Text } from "ink";
 import React from "react";
 import { displayWidth, truncate, wrapAnsiLines } from "../core/format.ts";
 import type { ClassifiedPR } from "../core/types.ts";
-import { type DraftReview, formatDraft } from "./actions.ts";
+import { type DraftReview, formatDraft, type RenderDetails } from "./actions.ts";
 
 const h = React.createElement;
 
 export interface DetailsBody {
   loading: boolean;
-  text: string | null;
+  render: RenderDetails | null;
   error: string | null;
 }
 
@@ -21,20 +21,21 @@ export interface DetailsViewProps {
 }
 
 /** Wraps the static draft and PR body lines (excluding the animated loading line). */
-export function buildDetailsViewLines(draft: DraftReview | null, body: DetailsBody, width: number): string[] {
+export function buildDetailsViewLines(draft: DraftReview | null, body: DetailsBody, width: number, showResolved = false): string[] {
   const parts: string[] = [];
   if (draft) {
     parts.push(formatDraft(draft).trimEnd());
     parts.push(`\x1b[2m${"═".repeat(Math.max(10, Math.min(60, width)))}\x1b[0m`);
   }
+  const wrapWidth = Math.max(20, width);
   if (!body.loading) {
     if (body.error) {
       parts.push(`\x1b[31mCouldn't load PR details: ${body.error}\x1b[0m`);
-    } else if (body.text) {
-      parts.push(body.text.trimEnd());
+    } else if (body.render) {
+      parts.push(body.render({ showResolved, width: wrapWidth }).trimEnd());
     }
   }
-  return parts.length ? wrapAnsiLines(parts.join("\n\n"), Math.max(20, width)) : [];
+  return parts.length ? wrapAnsiLines(parts.join("\n\n"), wrapWidth) : [];
 }
 
 export function DetailsView({ pr, lines, width, height, scroll }: DetailsViewProps) {

@@ -108,6 +108,8 @@ describe("keyHints", () => {
     expect(keyHints(ownRow, undefined, false)).toContain("f fix comments");
     expect(keyHints(ownRow, undefined, false, { detailsOpen: true })).toContain("f fix comments");
     expect(keyHints(ownRow, undefined, false, { detailsOpen: true })).not.toContain("v approve");
+    expect(keyHints(ownRow, undefined, false, { detailsOpen: true })).toContain("r show resolved");
+    expect(keyHints(ownRow, undefined, false, { detailsOpen: true, showResolved: true })).toContain("r hide resolved");
   });
 });
 
