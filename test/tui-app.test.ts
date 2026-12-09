@@ -9,7 +9,7 @@ import type { ReviewDraft } from "../src/core/review/schema.ts";
 import { type Snoozes, snoozeEntry } from "../src/core/snooze.ts";
 import type { ClassifiedPR, QueueResult } from "../src/core/types.ts";
 import { App, AUTO_DETAIL_MIN_COLUMNS } from "../src/tui/App.ts";
-import type { Actions } from "../src/tui/actions.ts";
+import type { Actions, RenderDetails } from "../src/tui/actions.ts";
 import { DetailPane } from "../src/tui/DetailPane.ts";
 import type { Row } from "../src/tui/model.ts";
 import type { Reviewer } from "../src/tui/useReviews.ts";
@@ -49,7 +49,7 @@ function setup(
     markReady: vi.fn(async (pr: ClassifiedPR) => `Ready ${pr.id}`),
     rerequestReviews: vi.fn(async (pr: ClassifiedPR) => `Re-requested on ${pr.id}`),
     checkoutBlocker: vi.fn(() => null),
-    loadDetails: vi.fn(async (pr: ClassifiedPR) => `PR body for ${pr.id}`),
+    loadDetails: vi.fn(async (pr: ClassifiedPR) => () => `PR body for ${pr.id}`),
     loadFeedback: vi.fn(async () => NO_FEEDBACK),
     bell: vi.fn(),
     ...actionOverrides,
@@ -882,7 +882,7 @@ describe("agent reviews", () => {
 
   test("ctrl-d scrolls inside the details reader instead of closing it", async () => {
     const longBody = Array.from({ length: 60 }, (_, i) => `Detail line ${i + 1}`).join("\n");
-    const app = setup(async () => queue, { loadDetails: vi.fn(async () => longBody) });
+    const app = setup(async () => queue, { loadDetails: vi.fn(async () => () => longBody) });
     cleanup = app.unmount;
     await tick();
     await press(app, "d");
@@ -894,10 +894,31 @@ describe("agent reviews", () => {
     expect(app.lastFrame()).toContain("▾ NEEDS RE-REVIEW (1)");
   });
 
+  test("r in details toggles resolved threads and passes current width", async () => {
+    const render = vi.fn(({ showResolved, width }: { showResolved: boolean; width: number }) =>
+      showResolved
+        ? Array.from({ length: 60 }, (_, i) => `Resolved line ${i + 1} (w=${width})`).join("\n")
+        : Array.from({ length: 30 }, (_, i) => `Open line ${i + 1} (w=${width})`).join("\n"),
+    );
+    const app = setup(async () => queue, { loadDetails: vi.fn(async () => render) });
+    cleanup = app.unmount;
+    await tick();
+    await press(app, "d");
+    expect(app.lastFrame()).toContain("Open line 1 (w=98)");
+    await press(app, "r");
+    expect(app.lastFrame()).toContain("Resolved line 1 (w=98)");
+    await press(app, "G");
+    expect(app.lastFrame()).toContain("Resolved line 60");
+    await press(app, "r");
+    expect(app.lastFrame()).toContain("Open line 30");
+    await press(app, "k");
+    expect(app.lastFrame()).not.toContain("Open line 30");
+  });
+
   test("details stays open when a draft finishes before loadDetails fails", async () => {
     let finishRun!: (d: ReviewDraft) => void;
     let failDetails!: (err: Error) => void;
-    const app = setup(async () => queue, { loadDetails: vi.fn(() => new Promise<string>((_, rej) => (failDetails = rej))) }, null, {
+    const app = setup(async () => queue, { loadDetails: vi.fn(() => new Promise<RenderDetails>((_, rej) => (failDetails = rej))) }, null, {
       run: vi.fn(() => new Promise<ReviewDraft>((r) => (finishRun = r))),
     });
     cleanup = app.unmount;
@@ -1063,12 +1084,12 @@ describe("agent reviews", () => {
     let frame = app.lastFrame()!;
     expect(frame).toContain("move (or scroll in details)");
     expect(frame).toContain("half page / full page");
-    expect(frame).toContain("↓ 9 more · j/k scroll · any other key to close");
+    expect(frame).toContain("↓ 10 more · j/k scroll · any other key to close");
     expect(frame.split("\n").length).toBeLessThanOrEqual(24);
-    await press(app, ..."jjjjjjjjj");
+    await press(app, ..."jjjjjjjjjj");
     frame = app.lastFrame()!;
     expect(frame).toContain("show or hide snoozed PRs");
-    expect(frame).toContain("↑ 9 · j/k scroll · any other key to close");
+    expect(frame).toContain("↑ 10 · j/k scroll · any other key to close");
     await press(app, "q");
     expect(app.lastFrame()).toContain("▾ NEEDS RE-REVIEW (1)");
   });
@@ -1108,7 +1129,7 @@ describe("agent reviews", () => {
             markReady: vi.fn(async () => ""),
             rerequestReviews: vi.fn(async () => ""),
             checkoutBlocker: vi.fn(() => null),
-            loadDetails: vi.fn(async () => ""),
+            loadDetails: vi.fn(async () => () => ""),
             loadFeedback: vi.fn(async () => NO_FEEDBACK),
             bell: vi.fn(),
           },

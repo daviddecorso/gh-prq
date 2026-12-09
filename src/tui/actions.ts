@@ -7,12 +7,17 @@ import type { Agent } from "../core/review/agents.ts";
 import type { Feedback } from "../core/review/feedback.ts";
 import { approvePR } from "../core/review/post.ts";
 import type { ReviewDraft } from "../core/review/schema.ts";
+import { fetchTimeline, formatTimeline } from "../core/timeline.ts";
 import type { ClassifiedPR } from "../core/types.ts";
 
 export interface LoadDetailsOptions {
   width?: number;
   signal?: AbortSignal;
 }
+
+export type RenderDetails = (opts: { showResolved: boolean; width: number }) => string;
+
+export const RESOLVED_TOGGLE_KEY = "r";
 
 export interface Actions {
   /** Each returns a footer status message. */
@@ -24,8 +29,8 @@ export interface Actions {
   merge(pr: ClassifiedPR, method: MergeMethod): Promise<string>;
   markReady(pr: ClassifiedPR): Promise<string>;
   rerequestReviews(pr: ClassifiedPR): Promise<string>;
-  /** Loads `gh pr view` and inline review comments asynchronously for the in-TUI reader. */
-  loadDetails(pr: ClassifiedPR, opts?: LoadDetailsOptions): Promise<string>;
+  /** Loads `gh pr view` and the threaded conversation timeline for the in-TUI reader. */
+  loadDetails(pr: ClassifiedPR, opts?: LoadDetailsOptions): Promise<RenderDetails>;
   /** `null` means the PR can be checked out from the current directory. */
   checkoutBlocker(pr: ClassifiedPR): string | null;
   /** Comments posted since the PR's head commit, for `f`. */
@@ -71,9 +76,6 @@ const CLIPBOARD_COMMANDS: [string, string[]][] =
         ["xclip", ["-selection", "clipboard"]],
         ["xsel", ["--clipboard", "--input"]],
       ];
-
-const REVIEW_COMMENT_JQ =
-  '.[] | "----------------------------------------\\nFile: \\(.path):\\(.line // .original_line)\\nAuthor: @\\(.user.login)\\n\\n\\(.body)\\n"';
 
 async function ghText(args: string[], { width, signal }: LoadDetailsOptions = {}) {
   try {
@@ -123,17 +125,34 @@ export const defaultActions: Omit<Actions, "loadFeedback"> = {
   rerequestReviews: (pr) => rerequestReviews(pr),
 
   async loadDetails(pr, opts) {
-    const [view, comments] = await Promise.all([
+    const signal = opts?.signal;
+    const [view, timeline] = await Promise.all([
       ghText(["pr", "view", pr.url], opts),
-      ghText(["api", "--paginate", `repos/${pr.repo}/pulls/${pr.number}/comments`, "--jq", REVIEW_COMMENT_JQ], opts),
+      fetchTimeline(pr.repo, pr.number, signal).then(
+        (entries) => ({ ok: true as const, entries }),
+        (err: Error) => {
+          if (signal?.aborted) throw err;
+          return { ok: false as const, error: err.message };
+        },
+      ),
     ]);
     if (!view.ok) throw new Error(view.text);
-    const commentsText = !comments.ok
-      ? `Couldn't load review comments: ${comments.text}\n`
-      : comments.text.trim()
-        ? comments.text
-        : "No inline review comments.\n";
-    return `${view.text.trimEnd()}\n\n\x1b[1mREVIEW COMMENTS\x1b[0m\n${commentsText}`;
+    const head = view.text.trimEnd();
+    const fallbackWidth = opts?.width || process.stdout.columns || 100;
+    const now = Date.now();
+    return ({ showResolved, width }) => {
+      const conversation = timeline.ok
+        ? formatTimeline(timeline.entries, {
+            width: width || fallbackWidth,
+            now,
+            prAuthor: pr.author,
+            lastReviewedCommitOid: pr.lastReviewedCommitOid,
+            showResolved,
+            resolvedToggleKey: RESOLVED_TOGGLE_KEY,
+          })
+        : `\x1b[31mCouldn't load conversation: ${timeline.error}\x1b[0m\n`;
+      return `${head}\n\n${conversation}`;
+    };
   },
 
   checkoutBlocker(pr) {
