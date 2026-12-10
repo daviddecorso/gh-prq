@@ -24,4 +24,24 @@ describe("renderJson", () => {
   test("--envelope reports a fresh result as staleReason null", () => {
     expect(JSON.parse(renderJson(result(items), items, { envelope: true })).staleReason).toBeNull();
   });
+
+  test("--envelope items include hq fields", () => {
+    const rich = item("c", "NEEDS_REREVIEW", {
+      headRefName: "feat/phone-ui",
+      isCrossRepository: true,
+      lastReviewedCommitOid: "abc123",
+      viewerThreads: [{ path: "src/a.ts", isOutdated: false, comments: [] }],
+      pastReviewers: ["bob"],
+      failedChecks: ["ci/test"],
+    });
+    const out = JSON.parse(renderJson(result([rich]), [rich], { envelope: true }));
+    expect(out.items[0]).toMatchObject({
+      headRefName: "feat/phone-ui",
+      isCrossRepository: true,
+      lastReviewedCommitOid: "abc123",
+      viewerThreads: [{ path: "src/a.ts", isOutdated: false, comments: [] }],
+      pastReviewers: ["bob"],
+      failedChecks: ["ci/test"],
+    });
+  });
 });

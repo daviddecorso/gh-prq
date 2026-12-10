@@ -105,6 +105,8 @@ export function classifyPR(pr: NormalizedPR, viewer: string, config: Config, opt
     additions: pr.additions,
     deletions: pr.deletions,
     headOid: pr.headOid,
+    headRefName: pr.headRefName ?? "",
+    isCrossRepository: pr.isCrossRepository ?? false,
     lastReviewedCommitOid: extra.lastReviewedCommitOid ?? null,
     commits: pr.commits ?? [],
     commitCount: pr.commitCount ?? pr.commits?.length ?? 0,

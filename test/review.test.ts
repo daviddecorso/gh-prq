@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -523,5 +523,17 @@ describe("fileDraftStore", () => {
 
     expect(fileDraftStore.load().map((d) => d.prId)).toEqual(["PR1"]);
     expect(existsSync(join(cache, "gh-prq", "drafts", "acme__api#2.json"))).toBe(false);
+  });
+
+  test("backfills repo and number from filename for legacy drafts", () => {
+    const cache = tempDir();
+    vi.stubEnv("XDG_CACHE_HOME", cache);
+    const dir = join(cache, "gh-prq", "drafts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "acme__my__repo#42.json"),
+      JSON.stringify({ prId: "PR42", headOid: "abc", createdAt: new Date().toISOString(), draft: DRAFT }),
+    );
+    expect(fileDraftStore.load()).toMatchObject([{ prId: "PR42", repo: "acme/my__repo", number: 42 }]);
   });
 });

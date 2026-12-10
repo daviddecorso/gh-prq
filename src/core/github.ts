@@ -72,6 +72,8 @@ fragment PRFields on PullRequest {
   additions
   deletions
   headRefOid
+  headRefName
+  isCrossRepository
   repository { nameWithOwner }
   author { login }
   commits(last: 1) {
@@ -153,6 +155,8 @@ interface RawPR {
   additions: number;
   deletions: number;
   headRefOid: string;
+  headRefName: string;
+  isCrossRepository: boolean;
   repository: { nameWithOwner: string };
   author: RawActor | null;
   commits: {
@@ -249,6 +253,8 @@ export function normalizePR(raw: RawPR, viewerReviewRequested: boolean): Normali
     additions: raw.additions,
     deletions: raw.deletions,
     headOid: raw.headRefOid,
+    headRefName: raw.headRefName,
+    isCrossRepository: raw.isCrossRepository,
     latestCommitAt: commit?.pushedDate ?? commit?.committedDate ?? null,
     commits: raw.recentCommits.nodes.map(({ commit: c }) => ({ oid: c.oid, headline: c.messageHeadline, committedAt: c.committedDate })),
     commitCount: raw.recentCommits.totalCount,

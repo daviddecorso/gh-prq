@@ -164,9 +164,3 @@ export const defaultActions: Omit<Actions, "loadFeedback"> = {
     process.stdout.write("\x07");
   },
 };
-
-/** Runs after Ink unmounts so `gh` owns the terminal (it may prompt about local changes). */
-export function runCheckout(pr: ClassifiedPR): number {
-  const res = spawnSync("gh", ["pr", "checkout", String(pr.number)], { stdio: "inherit" });
-  return res.status ?? 1;
-}

@@ -8,11 +8,14 @@ import { ACTIONABLE_BUCKETS } from "../core/types.ts";
 import { filterItems } from "./filter.ts";
 import { renderJson } from "./json.ts";
 import { renderPlain } from "./plain.ts";
+import { runVerb, VERBS, type VerbName } from "./verbs.ts";
 
 const HELP = `gh prq — turn-based pull request queue
 
 Usage: gh prq [flags]
+       gh prq <verb> [args]
 
+Queue flags:
   --plain            Grouped table on stdout (default when not a TTY)
   --json             ClassifiedPR[] as JSON
   --envelope         With --json, wrap the items as { viewer, fetchedAt, staleReason, warnings, items }
@@ -26,6 +29,22 @@ Usage: gh prq [flags]
   --all              Include PRs you've approved, drafts and snoozed PRs
   --refresh          Bypass the local cache
   -h, --help         Show this help
+
+Verbs (<pr> is owner/repo#n or a PR URL):
+  agents [--json]                                  List installed agents and review config
+  drafts [--json]                                  List saved review drafts
+  review <pr> [--json] [--agent <id>] [--replace]  Run a headless review and save the draft
+  post <pr> --event <e> [--json]                   Post saved draft (pending|comment|approve|request_changes)
+  discard <pr>                                     Remove the saved draft
+  approve <pr> [--json]                            Approve a PR at its last-seen head
+  ready <pr> [--json]                              Mark a draft PR ready for review
+  rerequest <pr> [--json]                          Re-request past reviewers
+  merge <pr> --method <m> [--json]                 Merge a PR (squash|merge|rebase)
+  snooze <pr>                                      Snooze a PR until it changes
+  unsnooze <pr>                                    Unsnooze a PR
+  handoff <pr> [--agent <id>]                      Run an interactive agent review
+  fix <pr> [--agent <id>]                          Check out and address review feedback interactively
+  steward <pr>                                     Check out and start /steward interactively
 `;
 
 function parseFlags() {
@@ -49,11 +68,21 @@ function parseFlags() {
       strict: true,
     }).values;
   } catch (err) {
-    throw new Error(`${(err as Error).message}\nRun \`gh prq --help\` for usage.`);
+    throw new Error(`${(err as Error).message} (run \`gh prq --help\` for usage)`);
   }
 }
 
 async function main(): Promise<number> {
+  const first = process.argv[2];
+  if (first && VERBS.has(first)) {
+    const rest = process.argv.slice(3);
+    if (rest.includes("-h") || rest.includes("--help")) {
+      process.stdout.write(HELP);
+      return 0;
+    }
+    return runVerb(first as VerbName, rest);
+  }
+
   const args = parseFlags();
 
   if (args.help) {
@@ -113,6 +142,7 @@ main()
     process.exitCode = code;
   })
   .catch((err: Error) => {
-    process.stderr.write(`gh-prq: ${err.message}\n`);
+    const line = err.message.split(/\r?\n/, 1)[0] || "Unexpected error";
+    process.stderr.write(`gh-prq: ${line}\n`);
     process.exit(1);
   });

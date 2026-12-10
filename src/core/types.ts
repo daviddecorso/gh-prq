@@ -83,6 +83,9 @@ export interface NormalizedPR {
   additions: number;
   deletions: number;
   headOid: string;
+  /** Missing in snapshots cached before this field existed. */
+  headRefName?: string;
+  isCrossRepository?: boolean;
   latestCommitAt: string | null;
   /** The last 10 commits, oldest first. Missing in snapshots cached before this field existed. */
   commits?: CommitSummary[];
@@ -128,6 +131,8 @@ export interface ClassifiedPR {
   additions: number;
   deletions: number;
   headOid: string;
+  headRefName: string;
+  isCrossRepository: boolean;
   lastReviewedCommitOid: string | null;
   /** Oldest first; may be the tail of a longer history (see `commitCount`). */
   commits: CommitSummary[];

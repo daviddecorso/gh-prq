@@ -19,6 +19,8 @@ export function item(id: string, bucket: BucketId, overrides: Partial<Classified
     additions: 1,
     deletions: 1,
     headOid: "c1",
+    headRefName: `pr-${number}`,
+    isCrossRepository: false,
     lastReviewedCommitOid: null,
     commits: [],
     commitCount: 0,
