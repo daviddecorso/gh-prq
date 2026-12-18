@@ -83,6 +83,10 @@ const memorySnoozeStore: SnoozeStore = {
   save: () => {},
 };
 
+export type DelegateActionKind = "checkout" | "fix" | "steward" | "handoff";
+
+export type DelegateAction = (kind: DelegateActionKind, pr: ClassifiedPR, agent?: Agent) => Promise<{ ok: boolean; error?: string }>;
+
 export interface AppProps {
   load: QueueLoader;
   initial?: QueueResult | null;
@@ -104,6 +108,8 @@ export interface AppProps {
   onSteward?: (pr: ClassifiedPR) => void;
   /** Shift+Tab; unset when PRQ_SWAP_CMD isn't. */
   onSwap?: () => void;
+  /** Delegates checkout/fix/steward/handoff without exiting; set when PRQ_ACTION_CMD is. */
+  onDelegateAction?: DelegateAction;
 }
 
 interface Confirm {
@@ -195,6 +201,7 @@ export function App({
   onFix,
   onSteward,
   onSwap,
+  onDelegateAction,
 }: AppProps) {
   const { exit } = useApp();
   const { columns, rows: termRows } = useTerminalSize();
@@ -518,18 +525,37 @@ export function App({
     setConfirm(yesNo(`Approve ${ref(pr)}? y/n`, () => runPRAction(pr, "approving", () => actions.approve(pr))));
   };
 
+  const delegateAction = (kind: DelegateActionKind, pr: ClassifiedPR, agent?: Agent) => {
+    if (!onDelegateAction) return;
+    const labels: Record<DelegateActionKind, string> = {
+      checkout: "Checking out",
+      fix: "Opening fix for",
+      steward: "Starting steward for",
+      handoff: "Opening session for",
+    };
+    info(`${labels[kind]} ${ref(pr)}…`);
+    void onDelegateAction(kind, pr, agent)
+      .then((res) => {
+        if (!res.ok) error(res.error ? firstLine(res.error) : `Failed to ${kind} ${ref(pr)}`);
+      })
+      .catch((err: Error) => error(firstLine(err.message)));
+  };
+
   const startSteward = (pr: ClassifiedPR) => {
     if (!canSteward || !onSteward) return info("Steward needs Claude with claudeBuiltins on");
     const viewer = queue.result?.viewer;
     if (!viewer) return info("Wait for the queue to load");
     if (pr.author !== viewer) return info("Steward only works on your own PRs");
-    const guard = runningGuard("wait or cancel them (x) first");
-    if (guard) return info(guard);
+    if (!onDelegateAction) {
+      const guard = runningGuard("wait or cancel them (x) first");
+      if (guard) return info(guard);
+    }
     const blocker = actions.checkoutBlocker(pr);
     if (blocker) return error(blocker);
     // Always asks: the watch commits, pushes and replies to reviewers under the user's name.
     setConfirm(
       yesNo(`Steward commits, pushes and replies to reviewers on ${ref(pr)} as you until /ship stop. Continue? y/n`, () => {
+        if (onDelegateAction) return delegateAction("steward", pr);
         fixingRef.current?.controller.abort();
         onSteward(pr);
         exit();
@@ -539,13 +565,14 @@ export function App({
 
   const fixFeedback = (pr: ClassifiedPR) =>
     withAgent((agent) => {
+      const blocker = actions.checkoutBlocker(pr);
+      if (blocker) return error(blocker);
+      if (onDelegateAction) return delegateAction("fix", pr, agent);
       if (fixingRef.current) return info(`Already loading comments for ${fixingRef.current.prRef}`);
       const viewer = queue.result?.viewer;
       if (!viewer) return info("Wait for the queue to load");
       const guard = runningGuard("wait or cancel them (x) first");
       if (guard) return info(guard);
-      const blocker = actions.checkoutBlocker(pr);
-      if (blocker) return error(blocker);
       const controller = new AbortController();
       const prRef = ref(pr);
       fixingRef.current = { prRef, controller };
@@ -720,10 +747,11 @@ export function App({
     if (input === "y") return withPR((pr) => info(actions.copy(pr)));
     if (input === "c") {
       return withPR((pr) => {
-        const guard = runningGuard("wait or cancel them (x) first");
-        if (guard) return info(guard);
         const blocker = actions.checkoutBlocker(pr);
         if (blocker) return error(blocker);
+        if (onDelegateAction) return delegateAction("checkout", pr);
+        const guard = runningGuard("wait or cancel them (x) first");
+        if (guard) return info(guard);
         fixingRef.current?.controller.abort();
         onCheckout(pr);
         exit();
@@ -735,6 +763,7 @@ export function App({
     if (input === "A") {
       return withPR((pr) =>
         withAgent((agent) => {
+          if (onDelegateAction) return delegateAction("handoff", pr, agent);
           const guard = runningGuard("wait or cancel them (x) first");
           if (guard) return info(guard);
           fixingRef.current?.controller.abort();

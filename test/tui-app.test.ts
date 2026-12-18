@@ -8,9 +8,10 @@ import type { Feedback } from "../src/core/review/feedback.ts";
 import type { ReviewDraft } from "../src/core/review/schema.ts";
 import { type Snoozes, snoozeEntry } from "../src/core/snooze.ts";
 import type { ClassifiedPR, QueueResult } from "../src/core/types.ts";
-import { App, AUTO_DETAIL_MIN_COLUMNS } from "../src/tui/App.ts";
+import { App, AUTO_DETAIL_MIN_COLUMNS, type DelegateAction } from "../src/tui/App.ts";
 import type { Actions, RenderDetails } from "../src/tui/actions.ts";
 import { DetailPane } from "../src/tui/DetailPane.ts";
+import { makeDelegateAction } from "../src/tui/index.ts";
 import type { Row } from "../src/tui/model.ts";
 import type { Reviewer } from "../src/tui/useReviews.ts";
 import { item, result } from "./fixtures.ts";
@@ -38,6 +39,7 @@ function setup(
   savedSnoozes: Snoozes = {},
   initialShowSnoozed = false,
   onSwap?: () => void,
+  onDelegateAction?: DelegateAction,
 ) {
   const snoozeStore = { load: vi.fn(() => savedSnoozes), save: vi.fn() };
   const actions: Actions = {
@@ -84,6 +86,7 @@ function setup(
       onFix,
       onSteward,
       onSwap,
+      onDelegateAction,
     }),
   );
   return { ...app, actions, reviewer, snoozeStore, onCheckout, onHandoff, onFix, onSteward };
@@ -1159,5 +1162,64 @@ describe("agent reviews", () => {
     expect(AUTO_DETAIL_MIN_COLUMNS).toBe(180);
     expect(await renderAtWidth(120)).not.toContain("J/K scroll");
     expect(await renderAtWidth(180)).toContain("J/K scroll");
+  });
+
+  test("onDelegateAction delegates c, f, S, A without exiting and surfaces errors", async () => {
+    const ownPR = item("PR1", "MY_PR_ACTION_NEEDED", { author: "me" });
+    const delegate = vi.fn<DelegateAction>(async (kind) =>
+      kind === "handoff" ? { ok: false, error: "unknown repo\nsecond line" } : { ok: true },
+    );
+    const app = setup(async () => result([ownPR]), {}, null, {}, 2, [AGENTS.claude], false, 0, {}, false, undefined, delegate);
+    cleanup = app.unmount;
+    await tick();
+
+    await press(app, "j", "c");
+    expect(delegate).toHaveBeenCalledWith("checkout", expect.objectContaining({ id: "PR1" }), undefined);
+    expect(app.onCheckout).not.toHaveBeenCalled();
+
+    await press(app, "f");
+    expect(delegate).toHaveBeenCalledWith("fix", expect.objectContaining({ id: "PR1" }), AGENTS.claude);
+    expect(app.actions.loadFeedback).not.toHaveBeenCalled();
+    expect(app.onFix).not.toHaveBeenCalled();
+
+    await press(app, "S", "y");
+    expect(delegate).toHaveBeenCalledWith("steward", expect.objectContaining({ id: "PR1" }), undefined);
+    expect(app.onSteward).not.toHaveBeenCalled();
+
+    await press(app, "A");
+    expect(delegate).toHaveBeenCalledWith("handoff", expect.objectContaining({ id: "PR1" }), AGENTS.claude);
+    expect(app.onHandoff).not.toHaveBeenCalled();
+    expect(app.lastFrame()).toContain("unknown repo");
+    expect(app.lastFrame()).toContain("PR PR1");
+  });
+
+  test("makeDelegateAction spawns actionCommand with flags and surfaces first error line", async () => {
+    const exec = vi.fn(async () => ({ code: 0, stdout: "", stderr: "" }));
+    const delegate = makeDelegateAction("hq pr", exec);
+    const pr = item("PR1", "NEEDS_REREVIEW", {
+      repo: "org/app",
+      number: 42,
+      headRefName: "feat/x",
+      isCrossRepository: true,
+    });
+
+    expect(await delegate("fix", pr, AGENTS.claude)).toEqual({ ok: true });
+    expect(exec).toHaveBeenCalledWith("sh", [
+      "-c",
+      'hq pr "$@"',
+      "--",
+      "fix",
+      "org/app#42",
+      "--branch",
+      "feat/x",
+      "--fork",
+      "--agent",
+      "claude",
+    ]);
+
+    exec.mockResolvedValueOnce({ code: 1, stdout: "", stderr: "repo not tracked\ndetails" });
+    const plainPr = item("PR2", "NEEDS_REREVIEW", { repo: "org/app", number: 7, headRefName: "", isCrossRepository: false });
+    expect(await delegate("checkout", plainPr)).toEqual({ ok: false, error: "repo not tracked" });
+    expect(exec).toHaveBeenLastCalledWith("sh", ["-c", 'hq pr "$@"', "--", "checkout", "org/app#7"]);
   });
 });

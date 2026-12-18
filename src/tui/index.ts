@@ -4,6 +4,7 @@ import React from "react";
 import type { FilterFlags } from "../cli/filter.ts";
 import { filterItems } from "../cli/filter.ts";
 import type { Config } from "../core/config.ts";
+import { firstErrorLine, type Runner, run } from "../core/exec.ts";
 import type { Scope } from "../core/github.ts";
 import { loadCachedQueue, loadQueue } from "../core/queue.ts";
 import { type Agent, availableAgents } from "../core/review/agents.ts";
@@ -14,7 +15,7 @@ import { postDraft } from "../core/review/post.ts";
 import { runHeadlessReview } from "../core/review/runner.ts";
 import { fileSnoozeStore } from "../core/snooze.ts";
 import type { ClassifiedPR, QueueResult } from "../core/types.ts";
-import { App } from "./App.ts";
+import { App, type DelegateAction } from "./App.ts";
 import { defaultActions } from "./actions.ts";
 import { runInAltScreen } from "./altScreen.ts";
 import type { Reviewer } from "./useReviews.ts";
@@ -32,6 +33,23 @@ function makeReviewer(config: Config): Reviewer {
     loadDrafts: () => fileDraftStore.load(),
     saveDraft: (pr, saved) => fileDraftStore.save(pr, saved),
     removeDraft: (pr) => fileDraftStore.remove(pr),
+  };
+}
+
+export function makeDelegateAction(actionCommand: string, exec: Runner = run): DelegateAction {
+  return async (kind, pr, agent) => {
+    const args = [
+      "-c",
+      `${actionCommand} "$@"`,
+      "--",
+      kind,
+      `${pr.repo}#${pr.number}`,
+      ...(pr.headRefName ? ["--branch", pr.headRefName] : []),
+      ...(pr.isCrossRepository ? ["--fork"] : []),
+      ...(agent ? ["--agent", agent.id] : []),
+    ];
+    const res = await exec("sh", args);
+    return res.code === 0 ? { ok: true } : { ok: false, error: firstErrorLine(res) };
   };
 }
 
@@ -63,6 +81,8 @@ export async function runTui({ config, scope, flags }: RunTuiOptions): Promise<n
   const agents = availableAgents(config.agent.default);
   /** Set by hq, whose `hq swap` brings hq's float back over this one. */
   const swapCommand = process.env.PRQ_SWAP_CMD;
+  /** Set by hq (`hq pr`) to delegate checkout/fix/steward/handoff without exiting. */
+  const actionCommand = process.env.PRQ_ACTION_CMD;
 
   await runInAltScreen(() =>
     render(
@@ -71,6 +91,7 @@ export async function runTui({ config, scope, flags }: RunTuiOptions): Promise<n
         initial: cached && filtered(cached),
         actions: {
           ...defaultActions,
+          ...(actionCommand ? { checkoutBlocker: () => null } : {}),
           loadFeedback: (pr, viewer, signal) => loadFeedback(pr, viewer, config.filters, undefined, signal),
         },
         reviewer: makeReviewer(config),
@@ -97,6 +118,7 @@ export async function runTui({ config, scope, flags }: RunTuiOptions): Promise<n
               }
             : undefined,
         onSwap: swapCommand ? () => spawn(swapCommand, { shell: true, stdio: "ignore", detached: true }).unref() : undefined,
+        onDelegateAction: actionCommand ? makeDelegateAction(actionCommand) : undefined,
       }),
     ),
   );
